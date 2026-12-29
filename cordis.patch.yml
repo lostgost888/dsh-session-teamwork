@@ -1,0 +1,29 @@
+# Session Teamwork bundle patch: mounts the native cross-session collaboration plugin
+# into the host composition of a DSH profile.
+#
+# The plugin registers native tools into the shared `tools` registry:
+# - board_post: Post public milestone or task context
+# - board_list: Query public announcements or tasks (titles_only supported)
+# - board_clear: Manage or clean blackboard entries
+# - session_call: Direct 1:1 in-process unicast agent call (steer/followup)
+# - session_query: Discover active/idle sessions in current workspace
+# - session_create: Create independent peer root session in current workspace
+# - session_wait, session_read: Passive observation of authorized live peers
+#
+# Note:
+# When installed via `dsh plugin --profile <name> add <spec>`, DSH automatically
+# registers this bundle in `dsh.profile.bundles` and loads this patch.
+# Users do NOT need to manually copy `- insert:` blocks into their profile configuration.
+# To override settings, declare property overrides (`- id: dsh-session-teamwork ...`) in
+# `~/.dsh/profiles/<profile>/cordis.patch.yml`.
+- insert:
+    - id: dsh-session-teamwork
+      name: '@lostgost/dsh-session-teamwork'
+      config:
+        enabled: true
+        # Debounce delay in ms for atomic blackboard flush (default: 300)
+        debounceMs: 300
+        # Maximum posts retained in blackboard memory (default: 200)
+        maxCapacity: 200
+        # Language preference ('auto' | 'zh' | 'en', default: auto)
+        locale: auto

@@ -1,0 +1,119 @@
+{
+  "name": "@lostgost/dsh-session-teamwork",
+  "version": "0.2.1",
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "description": "会话协作：在 DeepSeek Harness 会话之间交接任务、共享黑板，并用只读看板查看进度。",
+  "icon": "./icon.svg",
+  "type": "module",
+  "main": "index.mjs",
+  "types": "./types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./index.mjs"
+    },
+    "./client": {
+      "types": "./types/client.d.ts",
+      "default": "./lib/client.js"
+    },
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "index.mjs",
+    "lib/*.mjs",
+    "lib/*.d.ts",
+    "lib/client.js",
+    "lib/locales/*.mjs",
+    "types/*.d.ts",
+    "index.d.ts",
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale/zh.json",
+    "locale/en.json",
+    "README.md",
+    "docs/README.en.md",
+    "docs/DETAIL.md",
+    "docs/DETAIL.en.md",
+    "CHANGELOG.md",
+    "docs/CHANGELOG.en.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "test": "node tests/run-all.mjs",
+    "test:coverage": "node --test --experimental-test-coverage",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "lint": "node scripts/embed-canvas-geometry.mjs --check && node --check index.mjs lib/*.mjs lib/client.js scripts/*.mjs",
+    "format": "node --check index.mjs lib/*.mjs lib/client.js scripts/*.mjs",
+    "scan:secrets": "node scripts/scan-secrets.mjs --staged",
+    "verify": "npm run lint && npm run test",
+    "prepack": "npm run verify",
+    "prepublishOnly": "npm run verify",
+    "build:canvas-geometry": "node scripts/embed-canvas-geometry.mjs",
+    "build:canvas-locale": "node scripts/embed-canvas-geometry.mjs"
+  },
+  "keywords": [
+    "deepseek-harness",
+    "dsh",
+    "session-teamwork",
+    "multi-session",
+    "agent-collaboration",
+    "task-handoff",
+    "shared-blackboard",
+    "peer-session",
+    "cordis-plugin"
+  ],
+  "author": "lostgost",
+  "contributors": ["dsh-call-session Contributors"],
+  "license": "MIT",
+  "homepage": "https://github.com/lostgost888/dsh-session-teamwork#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/lostgost888/dsh-session-teamwork.git"
+  },
+  "bugs": {
+    "url": "https://github.com/lostgost888/dsh-session-teamwork/issues"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "dsh": ">=0.3.0-rc.2 <0.4.0-0 || >=0.4.0-rc.1 <0.4.1-0"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-input-trigger",
+        "@deepseek-ai/dsh-api-workspace-controller",
+        "@deepseek-ai/dsh-api-session-controller"
+      ],
+      "platform": "web"
+    }
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "^4.2.0",
+    "@deepseek-ai/schemastery": "^3.20.0"
+  },
+  "peerDependenciesMeta": {
+    "@deepseek-ai/cordis": {
+      "optional": true
+    },
+    "@deepseek-ai/schemastery": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "^4.2.0",
+    "@deepseek-ai/schemastery": "^3.20.0",
+    "@types/node": "^22.0.0",
+    "typescript": "^5.5.0"
+  }
+}
