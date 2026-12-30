@@ -16,7 +16,7 @@ const targetRoute = { provider: 'fixture', model: 'target', reasoningEffort: 'lo
 const callerId = 'session-11111111-1111-4111-8111-111111111111';
 const coldId = 'session-22222222-2222-4222-8222-222222222222';
 
-function fixture({ wrongPreset, wrongModel, brokenPreset, attachFails, callerMode, targetMode, store = [], denyApproval, sendFails } = {}) {
+function fixture({ wrongPreset, wrongModel, brokenPreset, attachFails, callerMode, targetMode, store = [], denyApproval, sendFails, receive } = {}) {
   const calls = { create: [], resume: [], dispatched: [], disposed: [], observed: [], released: [] };
   const callerCtx = { preset: 'standard' };
   const agent = (id, header, initial) => {
@@ -29,7 +29,8 @@ function fixture({ wrongPreset, wrongModel, brokenPreset, attachFails, callerMod
       followup(message) {
         if (sendFails) throw new Error('native dispatch rejected');
         calls.dispatched.push({ route: selection, preset: this.ctx.preset });
-        events.push({ type: 'agent/inbox/spliced', data: { inserted: [message] } });
+        events.push({ type: 'agent/inbox/spliced', data: { target:'next-turn', start:0, inserted: [message] } });
+        receive?.(this, message);
       }
     };
   };
@@ -356,6 +357,40 @@ test('RC2 首消息没有目标收件事件时明确未知，不重试、不登�
   assert.equal(f.ctx.callTelemetry.size(), 0);
   assert.equal(f.safeguard.getInFlightCount('/work/one'), 0);
 });
+
+for (const [kind, wait_ms, code] of [['blocked',300,'DELIVERY_REJECTED'], ['canceled',0,'DELIVERY_CANCELLED'], ['error',300,'START_FAILED']]) {
+  test(`R2-03: session_create preserves the session ID after initial message ${kind}`, async () => {
+    const f = fixture({receive(target, message) {
+      const event = (type, data) => target.session.append(type, data);
+      const finish = () => {
+        event('agent/inbox/spliced', {target:'next-turn', start:0, removedCount:1, inserted:[], outcome:kind === 'canceled' ? 'canceled' : undefined});
+        if (kind === 'error') event('agent/inbox/spliced', {target:'next-turn', start:0, inserted:[message]});
+        if (kind !== 'canceled') event('turn/end', {reason:{kind, error:{message:'startup failed', code:'START_FAILED'}}});
+      };
+      if (wait_ms) setImmediate(finish);
+      else finish();
+    }});
+    const ledger = f.ctx.callTelemetry = new CallTelemetryRingBuffer();
+    const result = await create(f, {initial_message:'test', call_type:'task_hard', wait_ms});
+    assert.equal(result.success,false);
+    assert.equal(result.error.code,code);
+    assert.equal(result.sessionId,f.calls.create[0].sessionId);
+    assert.ok(f.ctx.agents.get(result.sessionId));
+    assert.equal(f.calls.dispatched.length,1);
+    assert.equal(f.safeguard.getInFlightCount('/work/one'),0);
+    if (kind === 'error') {
+      assert.deepEqual([result.status,result.deliveryState,result.executionState],['error','delivered','crashed']);
+      assert.equal(result.error.messageQueued,true);
+      assert.equal(ledger.getPendingTasksForSession(result.sessionId).length,1);
+    } else {
+      assert.deepEqual([result.status,result.deliveryState,result.executionState],['idle','failed','unverified']);
+      assert.doesNotMatch(result.message,/崩溃|crash/i);
+      assert.match(result.message,/重发|resend/i);
+      assert.equal(ledger.getPendingTasksForSession(result.sessionId).length,0);
+      assert.equal(ledger.query()[0].blockedReason,code);
+    }
+  });
+}
 
 test('RC2 并发限额不超发；取消的未提交创建释放租约并允许后续请求', async () => {
   const f = fixture();

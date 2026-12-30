@@ -25,6 +25,7 @@ export interface LocaleMessages {
   sessionCallFailure: (error?: string) => string;
   reportUnavailable: (code: string, reason?: string) => string;
   dispatchFailure: (error: string) => string;
+  deliveryDropped: (target: string, code: 'DELIVERY_REJECTED' | 'DELIVERY_CANCELLED', initial?: boolean) => string;
   deliveryUnknown: (target: string) => string;
   reportContent: (target: string, text: string) => string;
   reportFallback: (id: string | null) => string;

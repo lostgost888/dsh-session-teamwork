@@ -110,7 +110,9 @@ export declare class CallTelemetryRingBuffer {
   record(entry: Partial<CallTelemetryRecord> & {
     pendingMessageId?: string;
     callerSessionId: string;
+    callerSession?: object;
     targetSessionId: string;
+    targetSession?: object;
     callType?: CanvasCallType;
     deliveryMode?: CanvasDeliveryMode;
   }): CallTelemetryRecord;
@@ -122,12 +124,16 @@ export declare class CallTelemetryRingBuffer {
    */
   getPendingTasksForSession(sessionId: string): PendingTaskRecord[];
   consume(sessionId: string, messageId: string): void;
-  discard(sessionId: string, messageId: string): void;
+  discard(sessionId: string, messageId: string, reason?: string): void;
   blockReports(sessionId: string, callerId: string, reason: string): void;
-  getRemindableTasks(sessionId: string): PendingTaskRecord[];
+  matchesReportSessions(task: PendingTaskRecord, sender?: object, recipient?: object): boolean;
+  refreshReportBlocks(sessionId: string, verify: (task: PendingTaskRecord) => string | null): void;
+  getRemindableTasks(sessionId: string, claimed?: ReadonlySet<string>): PendingTaskRecord[];
 
   /** 级联落定指定会话的调用连线 */
   settleSession(sessionId: string): number;
+  /** 只清理已替换实例的任务，不按 ID 清理新实例。 */
+  cleanupReplacedSession(session: object): void;
   /** 会话注销级联清理 */
   cleanupSession(sessionId: string, action?: 'settle' | 'purge' | 'delete'): number;
 }

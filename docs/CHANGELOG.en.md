@@ -2,6 +2,14 @@
 
 [Overview](README.en.md) · [简体中文](../CHANGELOG.md) · [User guide](DETAIL.en.md)
 
+## `0.2.3`
+
+- Reminders resume for unreported tasks after the caller recovers from a temporary error. No need to send the task again.
+- When sending a message or creating a peer session, a rejected or cancelled message is no longer reported as a session crash.
+- The canvas now shows which sessions cannot receive tasks and why. Permissions are unchanged.
+
+No data migration is needed. Open tasks are held in memory, so finish them before restarting.
+
 ## `0.2.2`
 
 - A task report now settles its task only after the caller receives it. If the report is withdrawn first, the task and its reminder come back; nothing is resent automatically. `session_call` returns `reportSettlement` to show whether a report is awaiting receipt or matched no task.

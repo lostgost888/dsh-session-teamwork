@@ -68,6 +68,7 @@ export declare function isAgentInstance(target: any): boolean;
 export declare function dispatchNativeMessage(targetAgent: any, userMessage: NativeUserMessage, mode?: 'auto' | 'steer' | 'followup'): 'steer' | 'followup';
 export declare function hasNativeMessageReceipt(targetAgent: any, messageId: string, fromIndex?: number): boolean;
 export declare function isDeliveryDropped(targetAgent: any, messageId: string, fromIndex: number): boolean;
+export declare function getDeliveryDropCode(targetAgent: any, messageId: string, fromIndex: number): 'DELIVERY_REJECTED' | 'DELIVERY_CANCELLED' | null;
 export declare function sessionEventCount(targetAgent: any): number;
 export declare function readSessionEvents(targetAgent: any, fromIndex?: number): Promise<any[]>;
 export declare function inspectMessageExecution(events: readonly any[], messageId: string): { consumed: boolean; returned?: boolean; dropped?: boolean; endReason?: string; error?: unknown };

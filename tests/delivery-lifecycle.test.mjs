@@ -172,6 +172,42 @@ test('a message withdrawn while it is being sent leaves no obligation or settlem
   assert.equal(telemetry.getRemindableTasks(target.id).length, 1);
 });
 
+for (const [kind, code, wait_ms] of [
+  ['blocked','DELIVERY_REJECTED',300], ['aborted','DELIVERY_CANCELLED',300], ['error','START_FAILED',300], ['error','START_FAILED',0]
+]) {
+  test(`R2-03: session_call distinguishes ${kind} with wait_ms=${wait_ms}`, async () => {
+    const caller = createMockAgent('caller'), target = createMockAgent('target');
+    const agents = new Map([caller, target].map(agent => [agent.id, agent]));
+    const telemetry = new CallTelemetryRingBuffer();
+    const ctx = { agents: { get: id => agents.get(id), list: () => [...agents.values()] }, callTelemetry: telemetry };
+    hostFixture(ctx, caller);
+    target.followup = message => {
+      target.session.append('agent/inbox/spliced', splice([message]).data);
+      const finish = () => {
+        target.session.append('agent/inbox/spliced', claim().data);
+        if (kind === 'error') target.session.append('agent/inbox/spliced', splice([message]).data);
+        target.session.append('turn/end', end(kind, {message:'startup failed', code:'START_FAILED'}).data);
+      };
+      if (wait_ms) setImmediate(finish);
+      else finish();
+    };
+    const result = await callPeer({ctx, args:{target_session_id:target.id, message:'test', call_type:'task_hard', wait_ms}, exec:{agent:caller}});
+    assert.equal(result.success,false);
+    assert.equal(result.error.code,code);
+    if (kind === 'error') {
+      assert.deepEqual([result.targetStatus,result.deliveryState,result.executionState],['error','delivered','crashed']);
+      assert.equal(result.error.messageQueued,true);
+      assert.equal(telemetry.getPendingTasksForSession(target.id).length,1);
+    } else {
+      assert.deepEqual([result.targetStatus,result.deliveryState,result.executionState],['idle','failed','unverified']);
+      assert.doesNotMatch(result.message,/崩溃|crash/i);
+      assert.match(result.message,/重发|resend/i);
+      assert.equal(telemetry.getPendingTasksForSession(target.id).length,0);
+      assert.equal(telemetry.query()[0].blockedReason,code);
+    }
+  });
+}
+
 test('SW-03: unrelated steps on a running target leave the message pending', async () => {
   const events = [];
   const target = { id: 'b', status: 'running', phase: { kind: 'running', turn: 1, step: 1 }, session: { events },

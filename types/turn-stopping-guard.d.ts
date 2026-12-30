@@ -22,7 +22,7 @@ export interface GuardPendingTask {
 }
 
 export interface TurnStoppingGuardDeps {
-  getPendingTasksForSession(sessionId: string): GuardPendingTask[];
+  getPendingTasksForSession(sessionId: string, agent: Record<string, unknown>): GuardPendingTask[];
   buildReminder(pendingTasks: GuardPendingTask[]): string;
   /** 宿主只接受原生 UserMessage，字符串载荷会让整个回合以未知错误结束；见模块文档。 */
   buildUserMessage(reminder: string, agent?: unknown, pendingTasks?: GuardPendingTask[]): Record<string, unknown>;

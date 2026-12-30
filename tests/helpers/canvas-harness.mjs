@@ -242,6 +242,7 @@ export function createCanvasRuntime(options = {}) {
   const mockContainer = {
     clientWidth: containerWidth,
     clientHeight: containerHeight,
+    getBoundingClientRect: () => ({left:0, top:0}),
     querySelector: (sel) => (sel === '.dsh-canvas-viewport' ? mockViewport : null)
   };
   const mockViewport = { clientWidth: viewportWidth, clientHeight: viewportHeight };
@@ -296,7 +297,7 @@ export function createCanvasRuntime(options = {}) {
     setTimeout: sandboxSetTimeout,
     clearTimeout: sandboxClearTimeout
   }, (name) => (name === 'react' ? mockReact : null));
-  const t = (key) => plugin.zh[key] || key;
+  const t = (key) => plugin[options.locale || 'zh'][key] || key;
 
   function render(sessionId) {
     refCursor = 0;

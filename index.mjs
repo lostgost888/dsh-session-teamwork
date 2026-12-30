@@ -325,19 +325,20 @@ export function apply(ctx, config = {}) {
     }
   }
 
-  function refreshPending(sessionId) {
-    const pending = callTelemetry.getRemindableTasks(sessionId);
-    if (!pending.length) return pending;
-    const recipient = ctx.agents.get(sessionId);
-    const checked = new Set();
-    for (const task of pending) {
-      if (task.blockedReason || checked.has(task.callerSessionId)) continue;
-      checked.add(task.callerSessionId);
-      const sender = ctx.agents.get(task.callerSessionId);
-      const reason = reportFailure(gateway, ctx.agents, sender, recipient, report[0]);
-      if (reason) callTelemetry.blockReports(sessionId, task.callerSessionId, reason);
-    }
-    return callTelemetry.getRemindableTasks(sessionId);
+  function checkReport(task, recipient) {
+    const sender = ctx.agents.get(task.callerSessionId);
+    if (!callTelemetry.matchesReportSessions(task, sender?.session, recipient.session)) return 'REPORT_FORBIDDEN';
+    return reportFailure(gateway, ctx.agents, sender, recipient, report[0]);
+  }
+
+  function refreshPending(sessionId, recipient, active) {
+    if (lifetime.signal.aborted || !recipient || ctx.agents.get(sessionId) !== recipient) return [];
+    callTelemetry.refreshReportBlocks(sessionId, task => checkReport(task, recipient));
+    const tasks = callTelemetry.getRemindableTasks(sessionId, active);
+    if (!active?.size) return tasks;
+    const blockedClaims = new Set(tasks.filter(task => task.pendingMessageId && checkReport(task, recipient))
+      .map(task => task.callerSessionId.toLowerCase()));
+    return tasks.filter(task => !blockedClaims.has(task.callerSessionId.toLowerCase()));
   }
 
   // 归档、移除和释放都可能由宿主发起；仅回收本插件持有的句柄。
@@ -379,13 +380,11 @@ export function apply(ctx, config = {}) {
       name: 'task:remind',
       order: DEFAULT_TASK_REMIND_CONTEXT_ORDER,
       text: (context) => {
-        const sessionId = resolveAgentSessionId(context?.agent);
+        const agent = context?.agent;
+        const sessionId = resolveAgentSessionId(agent);
         if (lifetime.signal.aborted || !sessionId) return '';
-        refreshPending(sessionId);
+        const tasks = refreshPending(sessionId, agent, claimed.get(agent.session));
         if (!visible(context, report)) return '';
-        const active = claimed.get(context.agent.session);
-        const tasks = callTelemetry.getRemindableTasks(sessionId, active).filter(task => !task.pendingMessageId
-          || !reportFailure(gateway, ctx.agents, ctx.agents.get(task.callerSessionId), context.agent, report[0]));
         return formatPendingTaskReminderText(tasks, resolveLocale(ctx, config));
       }
     });
@@ -429,7 +428,7 @@ export function apply(ctx, config = {}) {
     });
     ctx.on('tools/result', (exec, result) => {
       if (lifetime.signal.aborted || !result?.isError || !derivesFrom(exec.definition, report[0]) ||
-          exec.arguments?.call_type !== 'task_report') return;
+          exec.arguments?.call_type !== 'task_report' || ctx.agents.get(exec.agent?.id) !== exec.agent) return;
       const code = result.error?.info?.code;
       if (['APPROVAL_REJECTED', 'APPROVAL_CANCELLED', 'APPROVAL_UNAVAILABLE'].includes(code)) {
         callTelemetry.blockReports(exec.agent?.id, exec.arguments.target_session_id, code);
@@ -449,7 +448,11 @@ export function apply(ctx, config = {}) {
       guard.forgetSession(sessionId);
     };
     ctx.on('agent/disposed', ({agent}) => {
-      if (ctx.agents.get(agent.id) && ctx.agents.get(agent.id) !== agent) return;
+      const current = ctx.agents.get(agent.id);
+      if (current && current !== agent) {
+        if (current.session !== agent.session) callTelemetry.cleanupReplacedSession(agent.session);
+        return;
+      }
       forget(agent.id);
       owned.delete(agent.id);
     });
@@ -461,6 +464,14 @@ export function apply(ctx, config = {}) {
       ctx.on(name, payload => {
         const id = resolveEventSessionId(payload);
         if (!id) return;
+        if (name === 'session/disposed') {
+          const current = ctx.agents.get(id);
+          const session = payload?.session ?? payload;
+          if (current && current.session !== session && typeof session?.snapshotEvents === 'function') {
+            callTelemetry.cleanupReplacedSession(session);
+            return;
+          }
+        }
         forget(id);
         if (name === 'session/disposed') owned.delete(id);
         else return release(id);

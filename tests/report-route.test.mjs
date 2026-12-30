@@ -44,9 +44,9 @@ function fixture() {
   const tool = entries.get('session_call');
   const send = (from, to, kind) => tool.execute({target_session_id:to.id, message:'test', call_type:kind, wait_ms:0}, {agent:from});
   const pending = () => ctx.callTelemetry.getPendingTasksForSession(b.id);
-  const stop = () => hooks.get('agent/turn-stopping')({ agent:b, turn:1 });
-  const prompt = (name, step) => prompts.get(name).text({agent:b, scope:b, toolStep:step});
-  return {a,b,ctx,send,pending,stop,prompt,program,ptc,hooks,tool};
+  const stop = (agent = b, turn = 1) => hooks.get('agent/turn-stopping')({ agent, turn });
+  const prompt = (name, step, agent = b) => prompts.get(name).text({agent, scope:agent, toolStep:step});
+  return {a,b,ctx,live,send,pending,stop,prompt,program,ptc,hooks,tool};
 }
 
 for (const kind of ['task_hard','task_soft']) {
@@ -272,6 +272,130 @@ test('a report saved as a fallback is blocked, not settled or chased', async () 
   assert.equal(pending().length,1);
   assert.equal(pending()[0].blockedReason,'REPORT_TARGET_ERROR');
   assert.equal(b.received.length,1);
+});
+
+for (const firstKind of ['task_hard', 'task_soft']) test(`R2-02: recover a ${firstKind} head before chasing the second task`, async () => {
+  const {a,b,ctx,send,pending,stop,prompt} = fixture();
+  assert.equal((await send(a,b,firstKind)).success,true);
+  const [first] = ctx.callTelemetry.query();
+  a.session.append('turn/end', {reason:{kind:'error',error:{message:'temporary'}}});
+  await stop();
+  assert.equal(first.blockedReason,'REPORT_TARGET_ERROR');
+  assert.equal(prompt('task:remind'),'');
+  a.session.append('turn/end', {reason:{kind:'completed'}});
+  assert.equal((await send(a,b,'task_hard')).success,true);
+  const [, second] = ctx.callTelemetry.query();
+  await stop(b,2);
+  assert.equal(b.received.filter(({method}) => method === 'steer').length,1);
+  assert.deepEqual(ctx.callTelemetry.getRemindableTasks(b.id).map(t=>t.callId),[first.id,second.id]);
+  assert.equal(first.blockedReason,undefined);
+
+  a.followup = message => a.session.append('agent/inbox/spliced', {inserted:[message]});
+  assert.equal((await send(b,a,'task_report')).reportSettlement,'submitted');
+  a.session.append('turn/end', {reason:{kind:'error'}});
+  assert.equal(prompt('task:remind'),'');
+  const [inFlight, next] = pending();
+  assert.ok(inFlight.reportMessageId);
+  assert.equal(inFlight.blockedReason,undefined);
+  assert.equal(next.blockedReason,'REPORT_TARGET_ERROR');
+  a.session.append('turn/end', {reason:{kind:'completed'}});
+  assert.match(prompt('task:remind'),/task_report/);
+  assert.deepEqual(ctx.callTelemetry.getRemindableTasks(b.id).map(t=>t.callId),[second.id]);
+  ctx.callTelemetry.consume(a.id,inFlight.reportMessageId);
+  assert.equal(first.status,'settled');
+  assert.equal(second.status,'active');
+  assert.equal((await send(b,a,'task_report')).reportSettlement,'submitted');
+  ctx.callTelemetry.consume(a.id,pending()[0].reportMessageId);
+  assert.equal(second.status,'settled');
+  assert.equal(pending().length,0);
+});
+
+test('R2-02: a same-ID replacement cannot recover an old temporary block or be prompted for it', async () => {
+  const {a,b,live,send,pending,stop,prompt} = fixture();
+  assert.equal((await send(a,b,'task_hard')).success,true);
+  a.session.append('turn/end', {reason:{kind:'error'}});
+  await stop();
+  assert.equal(pending()[0].blockedReason,'REPORT_TARGET_ERROR');
+  const replacement = createMockAgent(a.id,{provider:'fixture'});
+  replacement.session.mode = 'workspace-write';
+  live.set(a.id,replacement);
+  await stop(b,2);
+  assert.equal(b.received.length,1);
+  assert.equal(prompt('task:remind'),'');
+
+  const recipient = createMockAgent(b.id,{provider:'fixture'});
+  recipient.session.mode = 'workspace-write';
+  live.set(b.id,recipient);
+  assert.equal(prompt('task:remind',undefined,b),'');
+  assert.equal(prompt('task:remind',undefined,recipient),'');
+  await stop(b,3);
+  await stop(recipient,3);
+  assert.deepEqual([b.received.length,recipient.received.length],[1,0]);
+});
+
+test('R2-02: late disposal clears old obligations without clearing new work for the same ID', async () => {
+  const {a,b,ctx,live,send,pending,stop,hooks} = fixture();
+  assert.equal((await send(a,b,'task_hard')).success,true);
+  a.lastError = Error('offline');
+  await stop();
+  const [old] = ctx.callTelemetry.query();
+  assert.equal(old.blockedReason,'REPORT_TARGET_ERROR');
+  const replacement = createMockAgent(a.id,{provider:'fixture'});
+  replacement.session.mode = 'workspace-write';
+  live.set(a.id,replacement);
+  assert.equal((await send(replacement,b,'task_hard')).success,true);
+  const [, next] = ctx.callTelemetry.query();
+  hooks.get('agent/disposed')({agent:a});
+  hooks.get('session/disposed')(a.session);
+  assert.equal(old.status,'settled');
+  assert.equal(next.status,'active');
+  assert.deepEqual(pending().map(t=>t.callId),[next.id]);
+  await stop(b,2);
+  assert.equal(b.received.filter(({method}) => method === 'steer').length,1);
+});
+
+test('R2-02: withdrawing an in-flight report restores its FIFO place before the second task recovers', async () => {
+  const {a,b,ctx,send,pending,stop,prompt} = fixture();
+  assert.equal((await send(a,b,'task_soft')).success,true);
+  assert.equal((await send(a,b,'task_hard')).success,true);
+  a.followup = message => a.session.append('agent/inbox/spliced', {inserted:[message]});
+  assert.equal((await send(b,a,'task_report')).reportSettlement,'submitted');
+  a.lastError = Error('offline');
+  await stop();
+  const [first,second] = pending();
+  assert.equal(first.blockedReason,undefined);
+  assert.equal(second.blockedReason,'REPORT_TARGET_ERROR');
+  ctx.callTelemetry.discard(a.id,first.reportMessageId);
+  delete a.lastError;
+  assert.match(prompt('task:remind'),/task_report/);
+  assert.deepEqual(ctx.callTelemetry.getRemindableTasks(b.id),[first,second]);
+  assert.equal((await send(b,a,'task_report')).reportSettlement,'submitted');
+  assert.ok(first.reportMessageId);
+  assert.equal(second.reportMessageId,undefined);
+});
+
+test('R2-02: target errors cannot replace an explicit approval block, and recovery rechecks revocation', async () => {
+  const {a,b,ctx,send,pending,stop,prompt,hooks,tool} = fixture();
+  assert.equal((await send(a,b,'task_hard')).success,true);
+  a.lastError = Error('offline');
+  await stop();
+  hooks.get('tools/result')({agent:b,definition:tool,
+    arguments:{call_type:'task_report',target_session_id:a.id}}, {isError:true,error:{info:{code:'APPROVAL_REJECTED'}}});
+  assert.ok((await send(b,a,'task_report')).fallbackPostId);
+  delete a.lastError;
+  assert.equal(prompt('task:remind'),'');
+  assert.equal(pending()[0].blockedReason,'APPROVAL_REJECTED');
+  ctx.callTelemetry.cleanupSession(b.id);
+
+  assert.equal((await send(a,b,'task_hard')).success,true);
+  a.lastError = Error('offline');
+  await stop();
+  delete a.lastError;
+  b.session.mode='read-only';
+  assert.equal(prompt('task:remind'),'');
+  b.session.mode='workspace-write';
+  assert.equal(prompt('task:remind'),'');
+  assert.equal(pending()[0].blockedReason,'REPORT_FORBIDDEN');
 });
 
 test('PTC reminders require both step and live bindings', async () => {

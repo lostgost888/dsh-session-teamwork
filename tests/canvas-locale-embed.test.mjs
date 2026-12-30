@@ -4,6 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createCanvasRuntime, findNodeById, findVNodes, standardCanvasTelemetry } from './helpers/canvas-harness.mjs';
 
 const projectRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -56,4 +57,45 @@ test('Canvas locale region: --check passes on the checked-in bundle', () => {
   const result = runEmbed('--check');
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /no drift detected/);
+});
+
+for (const [locale, badge, side, rewind, unknown, idle, running] of [
+  ['zh','不可派发','旁支会话','撤回会话','未知会话来源','就绪','运行中'],
+  ['en','Not dispatchable','Side session','Rewind session','Unknown session origin','Idle','Running']
+]) test(`R2-04: ${locale} Canvas separates dispatch eligibility from run state`, t => {
+  const telemetry = standardCanvasTelemetry();
+  Object.assign(telemetry.sessions[0], {dispatchable:false, notDispatchableReason:'SIDE_SESSION'});
+  Object.assign(telemetry.sessions[1], {dispatchable:false, notDispatchableReason:'REWIND_SESSION'});
+  const runtime = createCanvasRuntime({telemetry,locale});
+  t.after(runtime.cleanupAll);
+  const render = () => runtime.render('session-a');
+  const text = node => typeof node === 'string' ? node : (node?.children ?? []).map(text).join(' ');
+  for (const [id, reason, state] of [['session-a',side,idle], ['session-b',rewind,running], ['session-c',null,idle]]) {
+    const node = findNodeById(render(),'dsh-canvas-node-'+id);
+    if (reason) {
+      assert.ok(text(node).includes(badge) && text(node).includes(reason));
+      const [label] = findVNodes(node, n => n.props?.className === 'dsh-canvas-session-no-dispatch');
+      assert.match(label.props.fill,/--dsw-alias-label-secondary/);
+      assert.ok(Number(label.props.fontSize) >= 10);
+    } else assert.ok(!text(node).includes(badge));
+    node.props.onMouseEnter({clientX:200,clientY:120});
+    runtime.fireTimers(150);
+    const tip = findNodeById(render(),'dsh-canvas-hover-tip');
+    assert.ok(text(tip).includes(state));
+    node.props.onDoubleClick({stopPropagation(){}});
+    const drawer = findVNodes(render(), n => n.props?.entity?.kind === 'session' && typeof n.type === 'function')[0];
+    const details = text(drawer.type(drawer.props));
+    assert.ok(details.includes(state));
+    if (reason) {
+      assert.ok(text(tip).includes(reason));
+      assert.ok(details.includes(reason));
+    } else {
+      assert.ok(!text(tip).includes(badge));
+      assert.ok(!details.includes(badge));
+    }
+  }
+  telemetry.sessions[0].notDispatchableReason = 'FUTURE_REASON';
+  findNodeById(render(),'dsh-canvas-node-session-a').props.onMouseEnter({clientX:200,clientY:120});
+  runtime.fireTimers(150);
+  assert.ok(text(findNodeById(render(),'dsh-canvas-hover-tip')).includes(unknown));
 });
