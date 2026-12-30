@@ -307,6 +307,23 @@ export function apply(ctx, config = {}) {
   // Host claims precede prompt assembly. Show those tasks to this step only;
   // claiming alone never enables settlement or the turn-stopping guard.
   const claimed = new WeakMap();
+  // Peer messages claimed by a session instance but neither consumed nor returned
+  // to its queue. A turn that ends this way (blocked, emptied or stopped with the
+  // queue cleared) settles the claim without a discard event, so the delivery
+  // ends here. An interrupted turn keeps its claim for the resumed instance.
+  const inFlight = new WeakMap();
+  function settleDroppedClaims(session, kind) {
+    const held = inFlight.get(session);
+    if (!held?.size || kind === 'interrupted') return;
+    inFlight.delete(session);
+    const agent = ctx.agents.get(session.id);
+    if (agent?.session !== session) return;
+    const reason = kind === 'blocked' ? 'DELIVERY_REJECTED' : 'DELIVERY_CANCELLED';
+    for (const id of held) {
+      callTelemetry.discard(agent.id, id, reason);
+      observation.discard(agent, id);
+    }
+  }
 
   function refreshPending(sessionId) {
     const pending = callTelemetry.getRemindableTasks(sessionId);
@@ -376,25 +393,38 @@ export function apply(ctx, config = {}) {
 
   if (typeof ctx.on === 'function') {
     ctx.on('agent/pre-step', admitPeerMessages);
+    const peerOf = (agent, message) => message?.source?.delivery === 'peer' && ctx.agents.get(agent?.id) === agent;
     ctx.on('agent/inbox/claimed', ({agent, message}) => {
-      if (message?.source?.delivery !== 'peer' || ctx.agents.get(agent.id) !== agent) return;
+      if (!peerOf(agent, message)) return;
       const ids = claimed.get(agent.session) ?? new Set();
       ids.add(message.id);
       claimed.set(agent.session, ids);
+      const held = inFlight.get(agent.session) ?? new Set();
+      held.add(message.id);
+      inFlight.set(agent.session, held);
     });
     ctx.on('agent/inbox/discarded', ({agent, message}) => {
-      if (message?.source?.delivery !== 'peer' || ctx.agents.get(agent.id) !== agent) return;
+      if (!peerOf(agent, message)) return;
+      // Replacing a queued message in place also reports it as discarded; it is still pending.
+      if ([agent.inbox?.nextTurn, agent.inbox?.nextStep].some(queue => queue?.some(m => m.id === message.id))) return;
       claimed.get(agent.session)?.delete(message.id);
+      inFlight.get(agent.session)?.delete(message.id);
       callTelemetry.discard(agent.id, message.id);
       observation.discard(agent, message.id);
     });
     ctx.on('session/event', (session, event) => {
       if (lifetime.signal.aborted) return;
       if (event?.type === 'step/end' || event?.type === 'turn/end') claimed.delete(session);
+      // A claim returned to the queue is still pending; it is claimed again later.
+      if (event?.type === 'agent/inbox/spliced') {
+        for (const message of event.data?.inserted ?? []) inFlight.get(session)?.delete(message?.id);
+      }
       if (event?.type === 'user/message' && event.data?.source?.delivery === 'peer'
           && ctx.agents.get(session.id)?.session === session && session.eventAt?.(event.seq) === event) {
+        inFlight.get(session)?.delete(event.data.id);
         callTelemetry.consume(session.id, event.data.id);
       }
+      if (event?.type === 'turn/end') settleDroppedClaims(session, event.data?.reason?.kind);
       observation.notify(session, event);
     });
     ctx.on('tools/result', (exec, result) => {

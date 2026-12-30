@@ -136,6 +136,7 @@ mcpConfigScope: acp`);
   b.start(1); b.consume();
   assert.equal(f.ledger.getRemindableTasks(b.id).length, 1);
   assert.equal((await f.call(b, f.a, 'task_report')).success, true);
+  f.a.start(1); f.a.consume();
   assert.equal(f.ledger.getPendingTasksForSession(b.id).length, 0);
   process.env.DSH_AGY_MCP_BRIDGE = 'false';
   const blocked = await f.run(f.a, 'session_create', { ...args, title:'blocked' });
@@ -192,6 +193,10 @@ test('第 7 轮未消费不拦停；只结第 8 轮，晚读不能误取第 9 �
   assert.deepEqual([read.turn,read.text,read.truncated],[8,'answer 🌟',true]);
   assert.equal(f.ledger.getPendingTasksForSession(b.id).length,1);
   await f.call(b,f.a,'task_report');
+  // The early, unmatched report is still queued ahead of the one that settles.
+  f.a.start(1);f.a.consume();
+  assert.equal(f.ledger.getPendingTasksForSession(b.id).length,1);
+  f.a.consume();
   assert.equal(f.ledger.getPendingTasksForSession(b.id).length,0);
   const q=await f.run(f.a,'session_query',{cwd:'/repo',include_turns:true,query:b.id});
   assert.equal(q.sessions[0].turns,9);

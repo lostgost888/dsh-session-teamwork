@@ -1,4 +1,4 @@
-"""Read-only release check. No credentials, upload, tag creation or live publish."""
+"""Release check and single archive build. No credentials, upload, tag creation or live publish."""
 import base64
 import hashlib
 import json
@@ -115,7 +115,7 @@ def fetch(url):
     return data
 
 
-def rehearse(version, allowed):
+def rehearse(version, allowed, keep=None):
     with tempfile.TemporaryDirectory(dir=os.environ['RUNNER_TEMP']) as tmp:
         packed, = npm('pack', '--pack-destination', tmp)
         filename = packed['filename']
@@ -138,20 +138,35 @@ def rehearse(version, allowed):
             check(meta['name'] == NAME and meta['version'] == version and meta['integrity'] == sri
                   and meta['size'] == len(blob) and meta['entryCount'] == len(seen), 'Archive metadata mismatch')
         check(archive.read_bytes() == blob, 'Archive changed during dry-run')
+        if keep:
+            # The publish job uploads exactly these checked bytes; it never repacks.
+            keep.mkdir()
+            (keep / filename).write_bytes(blob)
+            (keep / 'SHA256SUMS').write_text(f'{sha}  {filename}\n', 'utf-8', newline='\n')
 
     # Read public metadata only. An existing version is never a publish candidate.
     doc = json.loads(fetch(REGISTRY + NAME.replace('/', '%2f')))
     check(doc['name'] == NAME, 'Wrong registry package')
     previous = doc['versions'].get(version)
+    if keep and not previous:
+        # Approving an older release late must not move `latest` backwards.
+        latest = doc.get('dist-tags', {}).get('latest', '0.0.0')
+        check(re.fullmatch(r'\d+\.\d+\.\d+', latest) and
+              tuple(map(int, version.split('.'))) > tuple(map(int, latest.split('.'))), 'Not newer than npm latest: ' + latest)
     if previous:
         check(previous['dist']['integrity'] == sri, 'Published version differs; bump the version')
+    if previous and not keep:
         check(fetch(f'https://github.com/{REPO}/releases/download/v{version}/{filename}') == blob,
               'GitHub Release differs from rehearsal')
         check(fetch(f'{REGISTRY}{NAME}/-/{SLUG}-{version}.tgz') == blob, 'npm download differs from rehearsal')
         status = 'Already published: identical GitHub and npm bytes. No re-publish.'
-    else:
+    elif not keep:
         status = 'Version absent from the public index. Dry-run only; not published.'
-    summary = (f'### Dry-run only: {NAME}@{version}\n\n{status}\n\n'
+    if keep:
+        status = 'Checked archive handed to the publish job.'
+        with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as stream:
+            stream.write(f'filename={filename}\nsha256={sha}\nintegrity={sri}\n')
+    summary = (f'### {"Release archive" if keep else "Dry-run only"}: {NAME}@{version}\n\n{status}\n\n'
                f'- `{filename}`: {len(seen)} files, {len(blob)} bytes\n'
                f'- SHA-256: `{sha}`\n- npm integrity: `{sri}`\n')
     print(summary)
@@ -160,10 +175,12 @@ def rehearse(version, allowed):
 
 
 if __name__ == '__main__':
-    check(sys.argv[1:] in (['preview'], ['dry-run']), 'Usage: rehearse.py preview|dry-run')
+    check(sys.argv[1:] in (['preview'], ['dry-run'], ['pack']), 'Usage: rehearse.py preview|dry-run|pack')
     package = manifest()
-    if sys.argv[1] == 'dry-run':
+    if sys.argv[1] in ('dry-run', 'pack'):
         check_ref(package['version'])
-        rehearse(package['version'], preview(package))
+        live = sys.argv[1] == 'pack'
+        check(not live or os.environ['GITHUB_EVENT_NAME'] == 'release', 'Only a published release may build the live archive')
+        rehearse(package['version'], preview(package), Path(os.environ['RUNNER_TEMP']) / 'release' if live else None)
     else:
         preview(package)

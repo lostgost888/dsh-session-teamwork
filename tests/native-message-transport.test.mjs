@@ -368,6 +368,7 @@ test('NativeMessageTransport - 复合派发：原生通道与因果确权联动 
   const timer = setTimeout(() => {
     agent.status = 'running';
     agent.phase = { kind: 'running', turn: 1, step: 1 };
+    agent.session.events.push({ type: 'user/message', data: userMessage });
   }, 20);
 
   const result = await dispatchAndVerifyNativeMessage({

@@ -2,6 +2,15 @@
 
 [Overview](README.en.md) · [简体中文](../CHANGELOG.md) · [User guide](DETAIL.en.md)
 
+## `0.2.2`
+
+- A task report now settles its task only after the caller receives it. If the report is withdrawn first, the task and its reminder come back; nothing is resent automatically. `session_call` returns `reportSettlement` to show whether a report is awaiting receipt or matched no task.
+- When a target rejects or clears a task it had already claimed, that task ends and no longer blocks later ones. Anyone waiting on the delivery is told at once. A task returned to the queue after an error stays queued.
+- A message counts as started only when the target takes up that message, not when the target makes other progress. If the turn handling it fails to start, the cause is reported, with a warning not to resend while the message is still queued.
+- Sessions created by retracting a message, and side conversations, are still listed but marked as unavailable for dispatch, with a reason. Listing, sending and receiving now apply the same rule.
+
+Upgrading from `0.2.1` needs no data migration. Open tasks are held in memory, so finish them before restarting.
+
 ## Initial release
 
 `0.2.1` is the first independent release of Session Teamwork.

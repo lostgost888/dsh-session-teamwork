@@ -67,6 +67,10 @@ export declare function buildNativeUserMessage(options: NativeUserMessageOptions
 export declare function isAgentInstance(target: any): boolean;
 export declare function dispatchNativeMessage(targetAgent: any, userMessage: NativeUserMessage, mode?: 'auto' | 'steer' | 'followup'): 'steer' | 'followup';
 export declare function hasNativeMessageReceipt(targetAgent: any, messageId: string, fromIndex?: number): boolean;
+export declare function isDeliveryDropped(targetAgent: any, messageId: string, fromIndex: number): boolean;
+export declare function sessionEventCount(targetAgent: any): number;
+export declare function readSessionEvents(targetAgent: any, fromIndex?: number): Promise<any[]>;
+export declare function inspectMessageExecution(events: readonly any[], messageId: string): { consumed: boolean; returned?: boolean; dropped?: boolean; endReason?: string; error?: unknown };
 
 /**
  * 目标会话因果计数器快照
@@ -145,6 +149,10 @@ export interface CausalWaitOptions {
   initialCounters?: Partial<CausalCounters>;
   /** 零等待或未推进时的默认投递状态（默认 'enqueued'） */
   defaultDeliveryState?: 'delivered' | 'enqueued' | 'failed';
+  /** 给出时只认该消息在同一目标实例上的消费及其所在轮的结局 */
+  messageId?: string;
+  /** 消息判定的起始事件序号，缺省取 initialCounters.events 长度 */
+  fromIndex?: number;
   /** 轮询间隔毫秒数 */
   pollIntervalMs?: number;
   signal?: AbortSignal;

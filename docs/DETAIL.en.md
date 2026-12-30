@@ -20,7 +20,7 @@ For a self-contained task, use a built-in DSH subagent. Use a peer session when 
 - `notice` sends a notification without asking for a reply.
 - `task_soft` (the default) assigns a task and asks for a report. The recipient gets a reminder after it starts processing, but the turn can end without a report.
 - `task_hard` only requires a report once the recipient starts processing. If it hasn't reported, the plugin briefly stops the turn from ending and sends a reminder. Each session gets at most three reminders per turn. This doesn't guarantee the task will succeed.
-- `task_report` sends a task report to the session that assigned the work. For each pair of sessions, reports close tasks in the order they were assigned, one task per report.
+- `task_report` sends a task report to the session that assigned the work. For each pair of sessions, reports close tasks in the order they were assigned, one task per report. A report settles its task once the assigning session receives it; if it is withdrawn first, the task and its reminder come back and nothing is resent automatically.
 
 ## Task reports
 
@@ -48,4 +48,4 @@ Uninstalling leaves the blackboard in place. To clean up one post, use `board_cl
 
 **Host requirements.** Use Node.js 20 or later and meet DSH's own runtime requirements. The declared DSH range is `>=0.3.0-rc.2 <0.4.0-0 || >=0.4.0-rc.1 <0.4.1-0`. The host must provide session, workspace, and tool services. The canvas and session references also need the corresponding UI services.
 
-**Verification scope.** Offline tests ran on Windows x64 with Node.js 26.15.0. We checked tool registration, task delivery, and reporting in the DSH Desktop 0.3.0-rc.5 runtime. We did not test every DSH version or model provider.
+**Verification scope.** Offline tests ran on Windows x64 with Node.js 26.15.0. We checked tool registration, task delivery, and reporting in the DSH Desktop 0.3.0-rc.5 runtime. For 0.2.2, rejected and requeued deliveries and withdrawn reports ran on the real session loop of DSH Desktop 0.4.0-rc.2 without calling a model. We did not test every DSH version or model provider.

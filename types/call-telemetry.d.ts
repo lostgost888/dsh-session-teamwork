@@ -162,6 +162,10 @@ export interface CanvasSessionEntity {
   state: CanvasSessionState;
   /** 顶层标记由宿主赋值；客户端必须容忍缺失，缺省按顶层处理 */
   isTopLevel?: boolean;
+  /** 可否参与会话协作；撤回、侧会话与子代理为 false */
+  dispatchable?: boolean;
+  /** 不可协作的原因代码 */
+  notDispatchableReason?: string;
   /** 智能体预设或类型标识 */
   agentType?: string;
   /** 会话创建时间戳 */

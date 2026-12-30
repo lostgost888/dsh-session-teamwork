@@ -27,11 +27,19 @@ function prepare(agent, cwd = 'c:/workspace/project-alpha') {
     agent[key] = message => {
       const result = send.call(agent, message);
       session.append('agent/inbox/spliced', { inserted: [message] });
-      session.append('user/message', message);
+      // A real inbox records only the splice here. Consumption is a later
+      // user/message when the target takes the message up; tests that expect
+      // execution evidence record it with consumePeer(agent, message).
       return result;
     };
   }
   return agent;
+}
+
+/** Record that the target agent took its queued message up (its own user/message). */
+export function consumePeer(agent, message) {
+  agent.session.append('user/message', message);
+  return message;
 }
 
 export function hostFixture(ctx, caller, reportTool) {

@@ -15,8 +15,11 @@ export type SessionStatus = 'running' | 'idle' | 'error';
 /** 投递状态维度 */
 export type DeliveryState = 'delivered' | 'enqueued' | 'failed' | 'unknown';
 
-/** 物理执行确认状态维度 */
+/** 物理执行确认状态维度：running 仅表示目标已消费本条消息 */
 export type ExecutionState = 'running' | 'pending' | 'crashed' | 'unverified';
+
+/** task_report 的结算状态：submitted 待发起方接收，settled 已结案，unmatched 无可结任务 */
+export type ReportSettlement = 'submitted' | 'settled' | 'unmatched' | 'unrecorded';
 
 /**
  * session_call 工具调用入参
@@ -52,6 +55,8 @@ export interface SessionCallResult {
   deliveryState?: DeliveryState;
   /** 物理执行确认状态 */
   executionState?: ExecutionState;
+  /** 仅 task_report：汇报的结算状态 */
+  reportSettlement?: ReportSettlement;
   /** 本次采用的原生分发模式：'steer' | 'followup' */
   deliveryMode?: DeliveryMode;
   /** 呼叫意图类型 */

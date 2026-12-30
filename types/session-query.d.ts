@@ -24,6 +24,10 @@ export interface SessionInfo {
   workspaceId?: string;
   /** 向后兼容的工作目录路径 */
   cwd?: string;
+  /** 仅不可协作时出现且为 false，如撤回或侧会话 */
+  dispatchable?: false;
+  /** 不可协作的原因代码，如 REWIND_SESSION */
+  notDispatchableReason?: string;
   /** 是否为发起查询的当前会话 (ADR-0005) */
   isCurrent: boolean;
 }

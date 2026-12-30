@@ -1,4 +1,4 @@
-name: Release rehearsal (no publish)
+name: Release
 
 on:
   release:
@@ -10,9 +10,14 @@ on:
         required: true
         type: string
 
-# Phase 1: no OIDC, credentials, asset uploads or registry writes.
+# A published stable release goes to npm. A manual run only rehearses.
 permissions:
   contents: read
+
+concurrency:
+  # All live releases share the npm `latest` tag, so they run one at a time.
+  group: ${{ github.event_name == 'release' && 'live-release' || 'rehearsal' }}
+  cancel-in-progress: false
 
 jobs:
   verify:
@@ -22,11 +27,15 @@ jobs:
        (github.event_name == 'release' && !github.event.release.draft && !github.event.release.prerelease))
     uses: ./.github/workflows/ci.yml
 
-  rehearse:
+  build:
     needs: verify
-    name: Pack once and simulate npm publish
+    name: Pack once and check the archive
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    outputs:
+      filename: ${{ steps.pack.outputs.filename }}
+      sha256: ${{ steps.pack.outputs.sha256 }}
+      integrity: ${{ steps.pack.outputs.integrity }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -36,7 +45,84 @@ jobs:
         with:
           node-version: '26.15.0'
           package-manager-cache: false
-      - name: Verify identity, archive and registry integrity (dry-run only)
+      - name: Verify identity, archive and registry integrity
+        id: pack
         env:
           EXPECTED_TAG: ${{ github.event_name == 'release' && github.event.release.tag_name || inputs.tag }}
-        run: python3 -B .github/rehearse.py dry-run
+          MODE: ${{ github.event_name == 'release' && 'pack' || 'dry-run' }}
+        run: python3 -B .github/rehearse.py "$MODE"
+      - name: Hand over the checked archive
+        if: github.event_name == 'release'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+          retention-days: 7
+
+  # Trusted publishing: no stored token, no project checkout and no project scripts here.
+  npm:
+    if: github.event_name == 'release'
+    needs: build
+    name: Publish the checked archive to npm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    environment: npm
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26.15.0'
+          package-manager-cache: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Verify and publish
+        env:
+          FILENAME: ${{ needs.build.outputs.filename }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          INTEGRITY: ${{ needs.build.outputs.integrity }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          echo "$SHA256  release/$FILENAME" | sha256sum --check --strict
+          # A re-run after a lost response must not publish twice. Any answer other than "absent" or "identical" stops here.
+          url="https://registry.npmjs.org/@lostgost%2fdsh-session-teamwork/${TAG#v}"
+          code=$(curl --silent --show-error --output published.json --write-out '%{http_code}' "$url")
+          if [ "$code" = 200 ]; then
+            test "$(jq -r .dist.integrity published.json)" = "$INTEGRITY"
+            echo "Already on npm with identical bytes; nothing to publish."
+            exit 0
+          fi
+          test "$code" = 404
+          npm publish "./release/$FILENAME" --ignore-scripts --provenance --access public --tag latest --registry https://registry.npmjs.org/
+
+  attach:
+    if: github.event_name == 'release'
+    needs: [build, npm]
+    name: Attach the same archive to the release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      - name: Verify and upload
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FILENAME: ${{ needs.build.outputs.filename }}
+          SHA256: ${{ needs.build.outputs.sha256 }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          echo "$SHA256  release/$FILENAME" | sha256sum --check --strict
+          # Resume a partial upload, but never replace an existing asset.
+          for file in "$FILENAME" SHA256SUMS; do
+            want="sha256:$(sha256sum "release/$file" | cut -d' ' -f1)"
+            have=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq ".assets[] | select(.name == \"$file\") | .digest")
+            if [ -z "$have" ]; then gh release upload "$TAG" "release/$file" --repo "$GITHUB_REPOSITORY"
+            else test "$have" = "$want"; fi
+          done

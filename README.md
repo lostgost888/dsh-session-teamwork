@@ -8,7 +8,7 @@
 
 在 **插件 → 添加插件** 中输入 `@lostgost/dsh-session-teamwork`，安装并启用。不要与上游 `dsh-call-session` 同时启用，两者会注册同名工具。
 
-版本 `0.2.1` · [npm](https://www.npmjs.com/package/@lostgost/dsh-session-teamwork) · [GitHub 发行包](https://github.com/lostgost888/dsh-session-teamwork/releases) · [宿主要求与验证范围](docs/DETAIL.md#环境)
+版本 `0.2.2` · [npm](https://www.npmjs.com/package/@lostgost/dsh-session-teamwork) · [GitHub 发行包](https://github.com/lostgost888/dsh-session-teamwork/releases) · [宿主要求与验证范围](docs/DETAIL.md#环境)
 
 ## 示例
 

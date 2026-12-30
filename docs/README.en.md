@@ -8,7 +8,7 @@ Hand off tasks between DeepSeek Harness sessions, share a blackboard, and follow
 
 In **Plugins → Add plugin**, enter `@lostgost/dsh-session-teamwork`, then install and enable it. Do not enable the upstream `dsh-call-session` alongside it: both register tools with the same names.
 
-Version `0.2.1` · [npm](https://www.npmjs.com/package/@lostgost/dsh-session-teamwork) · [GitHub Releases](https://github.com/lostgost888/dsh-session-teamwork/releases) · [Requirements and verification scope](DETAIL.en.md#environment)
+Version `0.2.2` · [npm](https://www.npmjs.com/package/@lostgost/dsh-session-teamwork) · [GitHub Releases](https://github.com/lostgost888/dsh-session-teamwork/releases) · [Requirements and verification scope](DETAIL.en.md#environment)
 
 ## Example
 
